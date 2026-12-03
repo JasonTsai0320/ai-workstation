@@ -473,6 +473,80 @@
     pointer-events: none;
   }
 
+  /* 自訂提示詞輸入區 */
+  .custom-prompt { margin-bottom: 1.25rem; }
+  .custom-prompt-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 8px;
+    padding-left: 2px;
+  }
+  .custom-prompt-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .custom-prompt-input {
+    width: 66.667%;
+    min-height: 140px;
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.8;
+    font-family: 'Noto Sans TC', sans-serif;
+    outline: none;
+    resize: vertical;
+    box-shadow: var(--shadow);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .custom-prompt-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-light);
+  }
+  .custom-prompt-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 96px;
+  }
+  .custom-prompt-actions button {
+    width: 100%;
+    padding: 9px 16px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-family: 'Noto Sans TC', sans-serif;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.1s, background 0.2s;
+  }
+  .custom-prompt-actions button:active { transform: scale(0.97); }
+  .custom-clear-btn {
+    background: var(--surface);
+    color: var(--text2);
+    border: 1.5px solid var(--border2);
+  }
+  .custom-clear-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .custom-copy-btn {
+    background: #2563eb;
+    color: #fff;
+    border: 1.5px solid #2563eb;
+    box-shadow: 0 2px 8px rgba(37,99,235,0.25);
+  }
+  .custom-copy-btn:hover { opacity: 0.88; }
+  .custom-copy-btn.copied { background: #10b981; border-color: #10b981; }
+  .custom-arrow { color: var(--text3); font-size: 14px; line-height: 1; }
+  @media (max-width: 700px) {
+    .custom-prompt-row { flex-direction: column; }
+    .custom-prompt-input { width: 100%; }
+    .custom-prompt-actions { flex-direction: row; width: 100%; }
+    .custom-arrow { display: none; }
+  }
+
   /* Toast */
   .toast {
     position: fixed;
@@ -627,6 +701,17 @@
 
   <!-- 單項提示詞 Section -->
   <div class="prompt-section active" id="promptSection">
+    <div class="custom-prompt">
+      <div class="custom-prompt-title">自訂提示詞</div>
+      <div class="custom-prompt-row">
+        <textarea class="custom-prompt-input" id="customPromptInput" spellcheck="false" oninput="saveCustomPrompt()" onkeydown="customPromptKeydown(event)"></textarea>
+        <div class="custom-prompt-actions">
+          <button class="custom-clear-btn" onclick="clearCustomPrompt()">清除</button>
+          <span class="custom-arrow">↓</span>
+          <button class="custom-copy-btn" id="customCopyBtn" onclick="copyCustomPrompt()">複製</button>
+        </div>
+      </div>
+    </div>
     <div class="search-wrap">
       <span class="search-icon">🔍</span>
       <input class="search-input" type="text" id="searchInput" placeholder="搜尋提示詞名稱、任務或內容關鍵字..." oninput="filterCards()">
@@ -737,7 +822,80 @@ let singleData = [];
 let filters = { axis: '全部', mode: '全部', ai: '全部' };
 let flowFilters = { task: '全部', mode: '全部', ai: '全部' };
 
+// ─── 自訂提示詞 ───
+const CUSTOM_PROMPT_KEY = 'customPrompt';
+const CUSTOM_PROMPT_DEFAULT = '目標：\n要點：\n';
+const CUSTOM_PROMPT_OLD_DEFAULT = '預設文字如下\n目標：\n要點：\n・';
+
+function initCustomPrompt() {
+  const el = document.getElementById('customPromptInput');
+  let saved = null;
+  try { saved = localStorage.getItem(CUSTOM_PROMPT_KEY); } catch(e) {}
+  // 舊版預設文字視同未編輯，改用新預設
+  if (saved === CUSTOM_PROMPT_OLD_DEFAULT) saved = null;
+  el.value = saved !== null ? saved : CUSTOM_PROMPT_DEFAULT;
+}
+
+// 在游標處插入文字（優先用 execCommand 以保留復原功能）
+function insertAtCursor_(el, text) {
+  if (!document.execCommand('insertText', false, text)) {
+    el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end');
+    el.dispatchEvent(new Event('input'));
+  }
+}
+
+// 按 Enter：「要點：」後自動接 "- "；清單中自動延續；空的 "- " 再按 Enter 則結束清單
+function customPromptKeydown(e) {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; // 注音/拼音選字時不處理
+  if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+  const el = e.target;
+  if (el.selectionStart !== el.selectionEnd) return;
+  const pos = el.selectionStart;
+  const lineStart = el.value.lastIndexOf('\n', pos - 1) + 1;
+  const before = el.value.slice(lineStart, pos);
+
+  if (/^\s*-\s?$/.test(before)) {            // 空項目：移除 "- "，結束清單
+    e.preventDefault();
+    el.setSelectionRange(lineStart, pos);
+    if (!document.execCommand('delete')) {
+      el.setRangeText('', lineStart, pos, 'end');
+      el.dispatchEvent(new Event('input'));
+    }
+    return;
+  }
+  const m = before.match(/^(\s*)-\s+\S/);
+  if (m) {                                    // 清單項目：延續下一個 "- "
+    e.preventDefault();
+    insertAtCursor_(el, '\n' + m[1] + '- ');
+  } else if (/^要點[:：]\s*$/.test(before.trim())) {  // 要點：開頭清單
+    e.preventDefault();
+    insertAtCursor_(el, '\n- ');
+  }
+}
+
+function saveCustomPrompt() {
+  try { localStorage.setItem(CUSTOM_PROMPT_KEY, document.getElementById('customPromptInput').value); } catch(e) {}
+}
+
+function clearCustomPrompt() {
+  document.getElementById('customPromptInput').value = CUSTOM_PROMPT_DEFAULT;
+  saveCustomPrompt();
+}
+
+function copyCustomPrompt() {
+  const text = document.getElementById('customPromptInput').value;
+  if (!text.trim()) { showToast('⚠️ 內容是空的，沒有可複製的文字'); return; }
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('customCopyBtn');
+    btn.textContent = '已複製';
+    btn.classList.add('copied');
+    showToast();
+    setTimeout(() => { btn.textContent = '複製'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
 async function init() {
+  initCustomPrompt();
   await loadWorkflow();
   await loadData();
 }
