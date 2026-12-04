@@ -888,7 +888,7 @@ let flowFilters = { task: '全部', mode: '全部', ai: '全部' };
 
 // ─── 自訂提示詞 ───
 const CUSTOM_PROMPT_KEY = 'customPrompt';
-const CUSTOM_PROMPT_DEFAULT = '目標：\n要點：\n';
+const CUSTOM_PROMPT_DEFAULT = '目標：\n要點：';
 const CUSTOM_PROMPT_OLD_DEFAULT = '預設文字如下\n目標：\n要點：\n・';
 
 const isPromptWriter = document.documentElement.classList.contains('prompt-writer');
@@ -912,8 +912,8 @@ function initCustomPrompt() {
   const el = document.getElementById('customPromptInput');
   let saved = null;
   try { saved = localStorage.getItem(CUSTOM_PROMPT_KEY); } catch(e) {}
-  // 舊版預設文字視同未編輯，改用新預設
-  if (saved === CUSTOM_PROMPT_OLD_DEFAULT) saved = null;
+  // 舊版未編輯的範本改用新版，原有草稿照常載入。
+  if (saved === CUSTOM_PROMPT_OLD_DEFAULT || saved === CUSTOM_PROMPT_DEFAULT + '\n') saved = null;
   const draft = saved !== null ? saved : CUSTOM_PROMPT_DEFAULT;
   if (el.value !== draft) el.value = draft;
 }
@@ -953,7 +953,7 @@ function customPromptKeydown(e) {
   if (m) {                                    // 清單項目：延續下一個 "- "
     e.preventDefault();
     insertAtCursor_(el, '\n' + m[1] + '- ');
-  } else if (/^要點[:：]\s*$/.test(before.trim())) {  // 要點：開頭清單
+  } else if (/^要點[:：]/.test(before.trim())) {  // 要點標題後開始清單
     e.preventDefault();
     insertAtCursor_(el, '\n- ');
   }
@@ -964,8 +964,11 @@ function saveCustomPrompt() {
 }
 
 function clearCustomPrompt() {
-  document.getElementById('customPromptInput').value = CUSTOM_PROMPT_DEFAULT;
+  const input = document.getElementById('customPromptInput');
+  input.value = CUSTOM_PROMPT_DEFAULT;
   saveCustomPrompt();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 async function copyCustomPrompt() {
