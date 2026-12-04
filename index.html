@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI 提示詞工作站</title>
+<script>
+  if (new URLSearchParams(location.search).get('view') === 'prompt-writer') {
+    document.documentElement.classList.add('prompt-writer');
+    document.title = '自訂提示詞｜寫作小窗';
+  }
+</script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Outfit:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -547,6 +553,61 @@
     .custom-arrow { display: none; }
   }
 
+  .custom-launch-btn {
+    padding: 6px 12px;
+    background: var(--accent-light);
+    color: #4c3bb1;
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .custom-prompt-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-bottom: 8px;
+  }
+  .custom-prompt-heading .custom-prompt-title { margin-bottom: 0; }
+
+  html:not(.prompt-writer) .custom-prompt-heading .custom-prompt-title,
+  html:not(.prompt-writer) .custom-prompt-row { display: none; }
+
+  .prompt-writer .header,
+  .prompt-writer #promptSection > :not(.custom-prompt),
+  .prompt-writer .custom-launch-btn,
+  .prompt-writer .custom-arrow { display: none; }
+  .prompt-writer .main {
+    padding: 18px;
+    height: 100vh;
+    min-height: 260px;
+  }
+  .prompt-writer #promptSection,
+  .prompt-writer .custom-prompt { height: 100%; }
+  .prompt-writer .custom-prompt,
+  .prompt-writer .custom-prompt-row {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+  }
+  .prompt-writer .custom-prompt-row { flex: 1; min-height: 0; gap: 12px; }
+  .prompt-writer .custom-prompt-input {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    resize: none;
+  }
+  .prompt-writer .custom-prompt-actions {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .prompt-writer .custom-prompt-actions button { width: auto; }
+  .prompt-writer .custom-copy-btn { order: -1; }
+  .prompt-writer .toast { bottom: 4rem; }
+
   /* Toast */
   .toast {
     position: fixed;
@@ -702,7 +763,10 @@
   <!-- 單項提示詞 Section -->
   <div class="prompt-section active" id="promptSection">
     <div class="custom-prompt">
-      <div class="custom-prompt-title">自訂提示詞</div>
+      <div class="custom-prompt-heading">
+        <label class="custom-prompt-title" for="customPromptInput">自訂提示詞</label>
+        <button class="custom-launch-btn" type="button" onclick="openPromptWriter()">開啟寫作小窗</button>
+      </div>
       <div class="custom-prompt-row">
         <textarea class="custom-prompt-input" id="customPromptInput" spellcheck="false" oninput="saveCustomPrompt()" onkeydown="customPromptKeydown(event)"></textarea>
         <div class="custom-prompt-actions">
@@ -827,14 +891,36 @@ const CUSTOM_PROMPT_KEY = 'customPrompt';
 const CUSTOM_PROMPT_DEFAULT = '目標：\n要點：\n';
 const CUSTOM_PROMPT_OLD_DEFAULT = '預設文字如下\n目標：\n要點：\n・';
 
+const isPromptWriter = document.documentElement.classList.contains('prompt-writer');
+let promptWriterWindow;
+
+function openPromptWriter() {
+  if (!promptWriterWindow || promptWriterWindow.closed) {
+    const url = new URL(location.href);
+    url.searchParams.set('view', 'prompt-writer');
+    url.hash = '';
+    promptWriterWindow = window.open(url.href, 'customPromptWriter', 'popup,width=620,height=470,resizable=yes');
+  }
+  if (promptWriterWindow) {
+    promptWriterWindow.focus();
+  } else {
+    showToast('請允許這個頁面開啟彈出式視窗');
+  }
+}
+
 function initCustomPrompt() {
   const el = document.getElementById('customPromptInput');
   let saved = null;
   try { saved = localStorage.getItem(CUSTOM_PROMPT_KEY); } catch(e) {}
   // 舊版預設文字視同未編輯，改用新預設
   if (saved === CUSTOM_PROMPT_OLD_DEFAULT) saved = null;
-  el.value = saved !== null ? saved : CUSTOM_PROMPT_DEFAULT;
+  const draft = saved !== null ? saved : CUSTOM_PROMPT_DEFAULT;
+  if (el.value !== draft) el.value = draft;
 }
+
+window.addEventListener('storage', event => {
+  if (event.key === CUSTOM_PROMPT_KEY || event.key === null) initCustomPrompt();
+});
 
 // 在游標處插入文字（優先用 execCommand 以保留復原功能）
 function insertAtCursor_(el, text) {
@@ -882,20 +968,36 @@ function clearCustomPrompt() {
   saveCustomPrompt();
 }
 
-function copyCustomPrompt() {
-  const text = document.getElementById('customPromptInput').value;
-  if (!text.trim()) { showToast('⚠️ 內容是空的，沒有可複製的文字'); return; }
-  navigator.clipboard.writeText(text).then(() => {
-    const btn = document.getElementById('customCopyBtn');
-    btn.textContent = '已複製';
-    btn.classList.add('copied');
-    showToast();
-    setTimeout(() => { btn.textContent = '複製'; btn.classList.remove('copied'); }, 2000);
-  });
+async function copyCustomPrompt() {
+  const input = document.getElementById('customPromptInput');
+  if (!input.value.trim()) { showToast('⚠️ 內容是空的，沒有可複製的文字'); return; }
+
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (error) {
+    input.focus();
+    input.select();
+    if (!document.execCommand('copy')) {
+      showToast('請按 ⌘C 或 Ctrl+C 複製已選取的文字');
+      return;
+    }
+  }
+
+  const btn = document.getElementById('customCopyBtn');
+  btn.textContent = '已複製';
+  btn.classList.add('copied');
+  showToast();
+  setTimeout(() => { btn.textContent = '複製'; btn.classList.remove('copied'); }, 2000);
 }
 
 async function init() {
   initCustomPrompt();
+  if (isPromptWriter) {
+    const input = document.getElementById('customPromptInput');
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    return;
+  }
   await loadWorkflow();
   await loadData();
 }
@@ -1413,6 +1515,7 @@ function copyModalPrompt() {
 }
 
 document.addEventListener('keydown', e => {
+  if (isPromptWriter) return;
   if (e.key === 'Escape') { closeModal(); return; }
   // 快速切換頁籤（輸入框或 Modal 開啟時不觸發）
   const inInput = ['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
